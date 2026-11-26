@@ -1,0 +1,67 @@
+name: Compilar APK El Minero Gris Beta
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Calcular versión automática
+        id: ver
+        run: |
+          CODE=$((100 + ${{ github.run_number }}))
+          NAME="2.${{ github.run_number }}-beta"
+          echo "code=$CODE" >> $GITHUB_OUTPUT
+          echo "name=$NAME" >> $GITHUB_OUTPUT
+          echo "{\"version_code\": $CODE, \"version_name\": \"$NAME\", \"apk_url\": \"https://github.com/elminerogris/el-minero-gris-android-beta/releases/download/latest/ElMineroGris-Beta.apk\"}" > version.json
+
+      - name: Generar Keystore de firma para Beta
+        run: |
+          keytool -genkeypair -v -keystore app/keystore.jks -alias betakey -keyalg RSA -keysize 2048 -validity 10000 -storepass emgbeta123 -keypass emgbeta123 -dname "CN=ElMineroGrisBeta, OU=Beta, O=ElMineroGris, L=Mining, ST=Dev, C=US"
+
+      - name: Reparar formato PNG del icono
+        run: |
+          sudo apt-get update && sudo apt-get install -y imagemagick
+          rm -f app/src/main/res/mipmap-xxxhdpi/ic_launsdfsscher.png
+          convert app/src/main/res/mipmap-xxxhdpi/ic_launcher.png PNG32:app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+      - name: Compilar APK Release firmado
+        env:
+          AUTO_VERSION_CODE: ${{ steps.ver.outputs.code }}
+          AUTO_VERSION_NAME: ${{ steps.ver.outputs.name }}
+          KEYSTORE_PASSWORD: emgbeta123
+          KEY_ALIAS: betakey
+          KEY_PASSWORD: emgbeta123
+        run: gradle assembleRelease --stacktrace
+
+      - name: Renombrar artefactos de lanzamiento
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk ElMineroGris-Beta.apk
+
+      - name: Publicar en GitHub Releases (APK Beta)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: El Minero Gris Beta - Canal de Pruebas
+          files: |
+            ElMineroGris-Beta.apk
+            version.json
