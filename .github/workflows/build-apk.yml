@@ -34,9 +34,11 @@ jobs:
           echo "name=$NAME" >> $GITHUB_OUTPUT
           echo "{\"version_code\": $CODE, \"version_name\": \"$NAME\", \"apk_url\": \"https://github.com/elminerogris/el-minero-gris-android-beta/releases/download/latest/ElMineroGris-Beta.apk\"}" > version.json
 
-      - name: Generar Keystore de firma para Beta
+      - name: Verificar Keystore de firma para Beta
         run: |
-          keytool -genkeypair -v -keystore app/keystore.jks -alias betakey -keyalg RSA -keysize 2048 -validity 10000 -storepass emgbeta123 -keypass emgbeta123 -dname "CN=ElMineroGrisBeta, OU=Beta, O=ElMineroGris, L=Mining, ST=Dev, C=US"
+          if [ ! -f app/keystore.jks ]; then
+            keytool -genkeypair -v -keystore app/keystore.jks -alias betakey -keyalg RSA -keysize 2048 -validity 10000 -storepass emgbeta123 -keypass emgbeta123 -dname "CN=ElMineroGrisBeta, OU=Beta, O=ElMineroGris, L=Mining, ST=Dev, C=US"
+          fi
 
       - name: Reparar formato PNG del icono
         run: |
