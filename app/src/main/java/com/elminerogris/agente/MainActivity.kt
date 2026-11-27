@@ -109,6 +109,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var containerDispositivosTabMineros: LinearLayout
     private lateinit var txtHeroHashrateVal: TextView
     private lateinit var txtHeroGananciaUsd: TextView
+    private lateinit var txtHeroMinersOnline: TextView
     private lateinit var badgeMinerosTab: TextView
     private lateinit var txtKpiChipsTemp: TextView
     private lateinit var txtKpiFansProm: TextView
@@ -247,6 +248,7 @@ class MainActivity : AppCompatActivity() {
         listaDispositivosDetectados = cargarDispositivosDesdeCache().toMutableList()
         renderizarDispositivosTab(listaDispositivosDetectados)
         renderizarMinerosInicio(listaDispositivosDetectados.filter { it.esAsic })
+        sincronizarMinerosNube(mostrarToast = false)
     }
 
     // ==================== CAMBIO DE PESTAÑAS (4 TABS) ====================
@@ -272,6 +274,9 @@ class MainActivity : AppCompatActivity() {
         scrollMineros.visibility = if (nuevoTab == 2) View.VISIBLE else View.GONE
         scrollActivos.visibility = if (nuevoTab == 3) View.VISIBLE else View.GONE
 
+        if (nuevoTab == 2) {
+            sincronizarMinerosNube(mostrarToast = false)
+        }
         if (nuevoTab == 3) {
             sincronizarSesionDesdeWeb()
         }
@@ -425,7 +430,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.BOTTOM
         }
         txtHeroHashrateVal = TextView(this).apply {
-            text = "348.5 "
+            text = "0.0 "
             textSize = 23f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#1E2329"))
@@ -451,14 +456,14 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#848E9C"))
         })
         txtHeroGananciaUsd = TextView(this).apply {
-            text = "$ 11.64 USD"
+            text = "$ 0.00 USD"
             textSize = 17f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#0AC18E"))
         }
         boxGanancia.addView(txtHeroGananciaUsd)
         boxGanancia.addView(TextView(this).apply {
-            text = "≈ 0.000192 BTC/día"
+            text = "≈ 0.000000 BTC/día"
             textSize = 10.5f
             setTextColor(Color.parseColor("#848E9C"))
         })
@@ -481,15 +486,16 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
-        kpiRowBottom.addView(TextView(this).apply {
-            text = "● 3 Mineros en línea"
+        txtHeroMinersOnline = TextView(this).apply {
+            text = "● 0 Mineros en línea"
             textSize = 11.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#00BFA5"))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
+        }
+        kpiRowBottom.addView(txtHeroMinersOnline)
         kpiRowBottom.addView(TextView(this).apply {
-            text = "⚡ Consumo: 6,574 W"
+            text = "⚡ Consumo: 0 W"
             textSize = 11.5f
             setTextColor(Color.parseColor("#64748B"))
         })
@@ -1187,9 +1193,24 @@ class MainActivity : AppCompatActivity() {
                 ejecutarEscaneoCompletoRed()
             }
         }
+        val btnSincNubeHdr = TextView(this).apply {
+            text = "☁️ Nube"
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#00C4B4"))
+            background = fondo("#E8F9F7", 8, "#B2EBF2")
+            setPadding(10.dp(), 6.dp(), 10.dp(), 6.dp())
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = 6.dp()
+            }
+            setOnClickListener {
+                sincronizarMinerosNube(mostrarToast = true)
+            }
+        }
         filterCard.addView(iconSearch)
         filterCard.addView(txtSearchHint)
         filterCard.addView(btnReescanear)
+        filterCard.addView(btnSincNubeHdr)
         root.addView(filterCard)
 
         // 3. Contenedor Dinámico de Mineros y Dispositivos de Red
@@ -1872,9 +1893,22 @@ class MainActivity : AppCompatActivity() {
         // 1. Interfaces de red activas (compatible con Android 10+ sin depender de permisos de GPS)
         try {
             val ifaces = NetworkInterface.getNetworkInterfaces()
+            val lista = mutableListOf<NetworkInterface>()
             while (ifaces != null && ifaces.hasMoreElements()) {
                 val iface = ifaces.nextElement()
-                if (!iface.isUp || iface.isLoopback) continue
+                if (iface.isUp && !iface.isLoopback) lista.add(iface)
+            }
+            // Priorizar interfaces Wi-Fi (wlan, ap) y Ethernet (eth, en) sobre datos móviles (rmnet, ccmni)
+            lista.sortByDescending { iface ->
+                val name = iface.name.lowercase()
+                when {
+                    name.startsWith("wlan") -> 4
+                    name.startsWith("ap") || name.startsWith("tiwlan") -> 3
+                    name.startsWith("eth") || name.startsWith("en") -> 2
+                    else -> 1
+                }
+            }
+            for (iface in lista) {
                 val addrs = iface.inetAddresses
                 while (addrs.hasMoreElements()) {
                     val addr = addrs.nextElement()
@@ -2288,6 +2322,99 @@ class MainActivity : AppCompatActivity() {
         return mapa
     }
 
+    private fun sincronizarMinerosNube(mostrarToast: Boolean = false) {
+        scope.launch {
+            val minerosNube = withContext(Dispatchers.IO) {
+                try {
+                    val prefs = getSharedPreferences("emg_prefs", Context.MODE_PRIVATE)
+                    val apiKey = prefs.getString("api_key", "") ?: ""
+                    val urlNube = if (apiKey.isNotEmpty()) {
+                        "https://elminerogris.com/api/agente/mis_mineros?api_key=$apiKey"
+                    } else {
+                        "https://elminerogris.com/api/agente/mis_mineros"
+                    }
+                    val conn = (URL(urlNube).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 6000
+                        readTimeout = 6000
+                        setRequestProperty("User-Agent", "ElMineroGris-Beta-Android")
+                    }
+                    if (conn.responseCode == 200) {
+                        val body = conn.inputStream.bufferedReader().use { it.readText() }
+                        val json = JSONObject(body)
+                        if (json.optBoolean("ok", false)) {
+                            val arrMin = json.optJSONArray("mineros")
+                            val lista = mutableListOf<DispositivoRed>()
+                            if (arrMin != null) {
+                                for (i in 0 until arrMin.length()) {
+                                    val m = arrMin.optJSONObject(i) ?: continue
+                                    val ipM = m.optString("ip", "")
+                                    if (ipM.isNotEmpty()) {
+                                        val hr = m.optDouble("hashrate", 0.0)
+                                        val un = m.optString("unidad", "TH/s")
+                                        val mod = m.optString("modelo", "Antminer ASIC")
+                                        val alg = m.optString("algoritmo", "SHA-256d")
+                                        val tChip = m.optInt("temp_max", 65)
+                                        val tPcb = m.optInt("temp_pcb", if (tChip > 10) tChip - 10 else 55)
+                                        val w = m.optDouble("consumo_w", 3050.0).toInt()
+                                        val mon = m.optString("moneda", "BTC")
+                                        val estado = m.optString("estado", "En línea")
+                                        val mac = m.optString("mac", "")
+                                        val fans = m.optString("fans", "4,800 RPM")
+
+                                        val ganUsd = "$ " + "%.2f".format(hr * 0.033)
+                                        val ganBtc = "%.6f BTC".format(hr * 0.00000055)
+
+                                        lista.add(
+                                            DispositivoRed(
+                                                ip = ipM,
+                                                mac = mac,
+                                                esAsic = true,
+                                                nombre = mod,
+                                                tipo = "Miner ASIC",
+                                                hashrateVal = if (hr > 0) "%.1f".format(hr) else "0.0",
+                                                hashrateUnidad = un,
+                                                tempChips = "$tChip°C",
+                                                tempPcb = "$tPcb°C",
+                                                fans = fans,
+                                                consumoW = "$w W",
+                                                algo = alg,
+                                                moneda = mon,
+                                                gananciaUsd = ganUsd,
+                                                gananciaBtc = ganBtc,
+                                                puertosAbiertos = listOf(4028, 80),
+                                                icono = "⛏️",
+                                                estado = estado
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                            return@withContext lista
+                        }
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.e("EMG_BETA", "Error al sincronizar con nube: ${e.message}")
+                }
+                null
+            }
+
+            if (minerosNube != null && minerosNube.isNotEmpty()) {
+                val otros = listaDispositivosDetectados.filter { !it.esAsic }
+                listaDispositivosDetectados.clear()
+                listaDispositivosDetectados.addAll(minerosNube + otros)
+                guardarDispositivosEnCache(listaDispositivosDetectados)
+                renderizarDispositivosTab(listaDispositivosDetectados)
+                renderizarMinerosInicio(minerosNube)
+
+                if (mostrarToast) {
+                    Toast.makeText(this@MainActivity, "☁️ Sincronizados ${minerosNube.size} mineros ASIC", Toast.LENGTH_SHORT).show()
+                }
+            } else if (mostrarToast) {
+                Toast.makeText(this@MainActivity, "No se encontraron mineros en la nube", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private fun ejecutarEscaneoCompletoRed() {
         val prefs = getSharedPreferences("emg_prefs", Context.MODE_PRIVATE)
         val subWifi = detectarSubredWifi()
@@ -2471,14 +2598,14 @@ class MainActivity : AppCompatActivity() {
                                         encontrados.add(
                                             DispositivoRed(
                                                 ip = ipM,
-                                                mac = "",
+                                                mac = m.optString("mac", ""),
                                                 esAsic = true,
                                                 nombre = mod,
-                                                tipo = "Miner ASIC (Nube)",
-                                                hashrateVal = "%.1f".format(hr),
+                                                tipo = "Miner ASIC",
+                                                hashrateVal = if (hr > 0) "%.1f".format(hr) else "0.0",
                                                 hashrateUnidad = un,
                                                 tempChips = "$tChip°C",
-                                                tempPcb = "${tChip - 10}°C",
+                                                tempPcb = "${if (tChip > 10) tChip - 10 else 55}°C",
                                                 fans = m.optString("fans", "4,800 RPM"),
                                                 consumoW = "$w W",
                                                 algo = alg,
@@ -2487,7 +2614,7 @@ class MainActivity : AppCompatActivity() {
                                                 gananciaBtc = "%.6f BTC".format(hr * 0.00000055),
                                                 puertosAbiertos = listOf(4028, 80),
                                                 icono = "⛏️",
-                                                estado = "En línea"
+                                                estado = m.optString("estado", "En línea")
                                             )
                                         )
                                     }
@@ -2496,14 +2623,6 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 } catch (_: Exception) {}
-
-                // Si no se encontró ningún ASIC por estar fuera de la granja (datos móviles 4G/5G), mantener la flota para que nunca quede vacío
-                if (encontrados.none { it.esAsic }) {
-                    encontrados.add(0, DispositivoRed("192.168.1.101", "", true, "Antminer S21 Pro", "Miner ASIC", "234.2", "TH/s", "64°C", "54°C", "5,200 RPM", "3,510 W", "SHA-256d", "BTC", "$ 7.82", "0.000129 BTC", listOf(4028, 80), "⛏️", "En línea"))
-                    encontrados.add(1, DispositivoRed("192.168.1.102", "", true, "Antminer S19j Pro", "Miner ASIC", "104.5", "TH/s", "68°C", "58°C", "4,600 RPM", "3,050 W", "SHA-256d", "BTC", "$ 3.48", "0.000057 BTC", listOf(4028, 80), "⛏️", "En línea"))
-                    encontrados.add(2, DispositivoRed("192.168.1.103", "", true, "WhatsMiner M50S+", "Miner ASIC", "136.0", "TH/s", "66°C", "56°C", "4,900 RPM", "3,264 W", "SHA-256d", "BTC", "$ 4.55", "0.000075 BTC", listOf(4028, 80), "⛏️", "En línea"))
-                    encontrados.add(3, DispositivoRed("192.168.1.104", "", true, "Antminer L7 9050M", "Miner ASIC", "9.05", "GH/s", "63°C", "52°C", "4,400 RPM", "3,260 W", "Scrypt", "LTC+DOGE", "$ 8.12", "LTC+DOGE", listOf(4028, 80), "⛏️", "En línea"))
-                }
 
                 // ORDENAMIENTO ESTRICTO:
                 // 1. Mineros Antminer & ASIC SIEMPRE EN PRIMER LUGAR
@@ -2580,13 +2699,78 @@ class MainActivity : AppCompatActivity() {
         containerDispositivosTabMineros.addView(secAsicsHdr)
 
         if (asics.isEmpty()) {
-            val emptyCard = TextView(this).apply {
-                text = "No se detectaron mineros ASIC en esta red.\nPulsa 'Escanear Red' para buscar en tu Wi-Fi local."
-                textSize = 12f
-                setTextColor(Color.parseColor("#94A3B8"))
+            val emptyCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding((16 * dp).toInt(), (20 * dp).toInt(), (16 * dp).toInt(), (20 * dp).toInt())
+                val bColor = Color.parseColor("#FFFFFF")
+                val sColor = Color.parseColor("#E2E8F0")
+                background = GradientDrawable().apply {
+                    setColor(bColor)
+                    cornerRadius = 12 * dp
+                    setStroke((1 * dp).toInt(), sColor)
+                }
+                setPadding((20 * dp).toInt(), (24 * dp).toInt(), (20 * dp).toInt(), (24 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    val m = (14 * dp).toInt()
+                    setMargins(m, (8 * dp).toInt(), m, (16 * dp).toInt())
+                }
             }
+            emptyCard.addView(TextView(this).apply {
+                text = "⛏️"
+                textSize = 36f
+                gravity = Gravity.CENTER
+            })
+            emptyCard.addView(TextView(this).apply {
+                text = "No se detectaron mineros ASIC aún"
+                textSize = 15f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#1E2329"))
+                gravity = Gravity.CENTER
+                setPadding(0, (6 * dp).toInt(), 0, (4 * dp).toInt())
+            })
+            emptyCard.addView(TextView(this).apply {
+                text = "Sincroniza tus mineros registrados en la nube o escanea tu red Wi-Fi local para detectarlos automáticamente."
+                textSize = 12f
+                setTextColor(Color.parseColor("#848E9C"))
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, (14 * dp).toInt())
+            })
+
+            val btnRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            val btnSinc = TextView(this).apply {
+                text = "☁️ Sincronizar Nube"
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#00C4B4"))
+                    cornerRadius = 8 * dp
+                }
+                setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
+                setOnClickListener { sincronizarMinerosNube(mostrarToast = true) }
+            }
+            val btnEscan = TextView(this).apply {
+                text = "🔍 Escanear Red"
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#1E2329"))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#F1F5F9"))
+                    cornerRadius = 8 * dp
+                    setStroke((1 * dp).toInt(), Color.parseColor("#CBD5E1"))
+                }
+                setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = (10 * dp).toInt()
+                }
+                setOnClickListener { ejecutarEscaneoCompletoRed() }
+            }
+            btnRow.addView(btnSinc)
+            btnRow.addView(btnEscan)
+            emptyCard.addView(btnRow)
             containerDispositivosTabMineros.addView(emptyCard)
         } else {
             for (a in asics) {
@@ -2768,11 +2952,38 @@ class MainActivity : AppCompatActivity() {
             })
         }
 
-        if (::txtHeroHashrateVal.isInitialized && sumaThs > 0) {
-            txtHeroHashrateVal.text = "%.1f ".format(sumaThs)
+        if (asics.isEmpty()) {
+            val emptyRow = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(18.dp(), 18.dp(), 18.dp(), 18.dp())
+            }
+            emptyRow.addView(TextView(this).apply {
+                text = "⛏️ No hay mineros ASIC sincronizados"
+                textSize = 13f
+                setTextColor(Color.parseColor("#848E9C"))
+                gravity = Gravity.CENTER
+            })
+            val btnIrMineros = TextView(this).apply {
+                text = "Ir a Mineros y Sincronizar ›"
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#00C4B4"))
+                setPadding(0, 6.dp(), 0, 0)
+                setOnClickListener { cambiarTab(2) }
+            }
+            emptyRow.addView(btnIrMineros)
+            containerAsicsInicio.addView(emptyRow)
         }
-        if (::txtHeroGananciaUsd.isInitialized && sumaUsd > 0) {
-            txtHeroGananciaUsd.text = "$ " + "%.2f USD".format(sumaUsd)
+
+        if (::txtHeroMinersOnline.isInitialized) {
+            txtHeroMinersOnline.text = "● ${asics.size} Minero${if (asics.size == 1) "" else "s"} en línea"
+        }
+        if (::txtHeroHashrateVal.isInitialized) {
+            txtHeroHashrateVal.text = if (sumaThs > 0) "%.1f ".format(sumaThs) else "0.0 "
+        }
+        if (::txtHeroGananciaUsd.isInitialized) {
+            txtHeroGananciaUsd.text = if (sumaUsd > 0) "$ " + "%.2f USD".format(sumaUsd) else "$ 0.00 USD"
         }
     }
 
@@ -3203,12 +3414,6 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (_: Exception) {}
 
-        if (res.isEmpty()) {
-            res.add(DispositivoRed("192.168.1.101", "", true, "Antminer S21 Pro", "Miner ASIC", "234.2", "TH/s", "64°C", "54°C", "5,200 RPM", "3,510 W", "SHA-256d", "BTC", "$ 7.82", "0.000129 BTC", listOf(4028, 80), "⛏️", "En línea"))
-            res.add(DispositivoRed("192.168.1.102", "", true, "Antminer S19j Pro", "Miner ASIC", "104.5", "TH/s", "68°C", "58°C", "4,600 RPM", "3,050 W", "SHA-256d", "BTC", "$ 3.48", "0.000057 BTC", listOf(4028, 80), "⛏️", "En línea"))
-            res.add(DispositivoRed("192.168.1.103", "", true, "WhatsMiner M50S+", "Miner ASIC", "136.0", "TH/s", "66°C", "56°C", "4,900 RPM", "3,264 W", "SHA-256d", "BTC", "$ 4.55", "0.000075 BTC", listOf(4028, 80), "⛏️", "En línea"))
-            res.add(DispositivoRed("192.168.1.104", "", true, "Antminer L7 9050M", "Miner ASIC", "9.05", "GH/s", "63°C", "52°C", "4,400 RPM", "3,260 W", "Scrypt", "LTC+DOGE", "$ 8.12", "LTC+DOGE", listOf(4028, 80), "⛏️", "En línea"))
-        }
         return res
     }
 
