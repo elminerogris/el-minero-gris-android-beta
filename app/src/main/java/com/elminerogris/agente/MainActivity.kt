@@ -551,30 +551,56 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 14.dp() }
         }
-        rowGrid1.addView(crearBotonGrid("🔍", "Escanear\nRed") {
-            ejecutarEscaneoCompletoRed()
-        })
         rowGrid1.addView(crearBotonGrid("⚡", "Reiniciar\nFlota") {
             AlertDialog.Builder(this)
                 .setTitle("⚡ Reiniciar Mineros")
-                .setMessage("¿Deseas enviar orden de reinicio preventivo a todos los mineros?")
-                .setPositiveButton("Reiniciar") { _, _ -> Toast.makeText(this, "Comando enviado a la flota", Toast.LENGTH_SHORT).show() }
+                .setMessage("¿Deseas enviar orden de reinicio preventivo (Reboot) a toda la flota?")
+                .setPositiveButton("Reiniciar") { _, _ ->
+                    enviarComandoMinero("all", "restart") { ok, msg ->
+                        Toast.makeText(this@MainActivity, if (ok) "⚡ Orden de reinicio enviada a toda la flota" else "Error: $msg", Toast.LENGTH_LONG).show()
+                    }
+                }
                 .setNegativeButton("Cancelar", null)
                 .show()
         })
-        rowGrid1.addView(crearBotonGrid("🌡️", "Diagnóstico\nChips") { cambiarTab(2) })
+        rowGrid1.addView(crearBotonGrid("😴", "Modo Sleep\n(Flota)") {
+            AlertDialog.Builder(this)
+                .setTitle("😴 Poner Flota en Modo Sleep")
+                .setMessage("¿Deseas pausar el minado de todos tus mineros (Modo Reposo)? Reducirá el consumo al mínimo (~40W) manteniendo la conexión.")
+                .setPositiveButton("Pausar (Sleep)") { _, _ ->
+                    enviarComandoMinero("all", "sleep") { ok, msg ->
+                        Toast.makeText(this@MainActivity, if (ok) "😴 Flota puesta en reposo (Sleep)" else "Error: $msg", Toast.LENGTH_LONG).show()
+                    }
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        })
+        rowGrid1.addView(crearBotonGrid("▶", "Reanudar\nNormal") {
+            AlertDialog.Builder(this)
+                .setTitle("▶ Reanudar Flota (Modo Normal)")
+                .setMessage("¿Deseas reanudar el minado a plena potencia en todos los mineros?")
+                .setPositiveButton("Reanudar") { _, _ ->
+                    enviarComandoMinero("all", "normal") { ok, msg ->
+                        Toast.makeText(this@MainActivity, if (ok) "▶ Flota reanudada en modo normal" else "Error: $msg", Toast.LENGTH_LONG).show()
+                    }
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        })
         rowGrid1.addView(crearBotonGrid("⚙️", "Configurar\nPools") { cambiarTab(1) })
 
         val rowGrid2 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
-        rowGrid2.addView(crearBotonGrid("🧮", "Calculadora\nRentabilidad") { cambiarTab(3) })
-        rowGrid2.addView(crearBotonGrid("💾", "Firmware\nOTA") {
-            Toast.makeText(this, "Firmware VNISH / Braiins verificado en v2.4.1", Toast.LENGTH_SHORT).show()
+        rowGrid2.addView(crearBotonGrid("🔍", "Escanear\nRed Wi-Fi") {
+            ejecutarEscaneoCompletoRed()
         })
-        rowGrid2.addView(crearBotonGrid("📊", "Reporte\n24h") { cambiarTab(1) })
-        rowGrid2.addView(crearBotonGrid("☁️", "Observador\nNube") { cambiarTab(3) })
+        rowGrid2.addView(crearBotonGrid("⛏️", "Ver Flota\nASICs") { cambiarTab(2) })
+        rowGrid2.addView(crearBotonGrid("🧮", "Calculadora\nRentabilidad") { cambiarTab(3) })
+        rowGrid2.addView(crearBotonGrid("☁️", "Sincronizar\nNube") {
+            sincronizarMinerosNube(mostrarToast = true)
+        })
 
         gridCard.addView(rowGrid1)
         gridCard.addView(rowGrid2)
@@ -1025,24 +1051,178 @@ class MainActivity : AppCompatActivity() {
         }
         cardPagos.addView(saldoBox)
 
-        val btnConfigStratum = Button(this).apply {
-            text = "⚙️   Configurar Stratum / Cambiar de Pool"
-            textSize = 12f
+        root.addView(cardPagos)
+
+        // 5. Configuración y Guardado de Pools de Minería (Stratum)
+        val cardConfigPools = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = fondo("#FFFFFF", 14, "#E2E8F0")
+            setPadding(16.dp(), 16.dp(), 16.dp(), 16.dp())
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = 14.dp()
+                rightMargin = 14.dp()
+                bottomMargin = 14.dp()
+            }
+            elevation = 2f * dp
+        }
+
+        val poolCfgHdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8.dp() }
+        }
+        val poolCfgTitle = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        poolCfgTitle.addView(TextView(this).apply {
+            text = "⚡ Configuración de Pools (Stratum)"
+            textSize = 14.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#00C4B4"))
-            background = fondo("#E8F9F7", 8, "#B2EBF2")
-            setPadding(12.dp(), 8.dp(), 12.dp(), 8.dp())
+            setTextColor(Color.parseColor("#1E2329"))
+        })
+        poolCfgTitle.addView(TextView(this).apply {
+            text = "Aplica URLs y workers a todos tus mineros en 1 toque"
+            textSize = 10.5f
+            setTextColor(Color.parseColor("#64748B"))
+        })
+        poolCfgHdr.addView(poolCfgTitle)
+        cardConfigPools.addView(poolCfgHdr)
+
+        val txtPresetsLbl = TextView(this).apply {
+            text = "Plantillas Rápidas (1 Toque):"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#848E9C"))
+            setPadding(0, 4.dp(), 0, 6.dp())
+        }
+        cardConfigPools.addView(txtPresetsLbl)
+
+        val rowPresets = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 12.dp() }
+        }
+
+        fun crearInputPool(etiqueta: String, defaultVal: String): Pair<LinearLayout, EditText> {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8.dp() }
+            }
+            box.addView(TextView(this).apply {
+                text = etiqueta
+                textSize = 11f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#475569"))
+            })
+            val edit = EditText(this).apply {
+                setText(defaultVal)
+                textSize = 12.5f
+                setTextColor(Color.parseColor("#0F172A"))
+                background = fondo("#F8FAFC", 8, "#CBD5E1")
+                setPadding(10.dp(), 8.dp(), 10.dp(), 8.dp())
+                setSingleLine(true)
+            }
+            box.addView(edit)
+            return Pair(box, edit)
+        }
+
+        val primerAsic = listaDispositivosDetectados.firstOrNull { it.esAsic }
+        val curP1 = primerAsic?.pool1?.ifEmpty { "stratum+tcp://btc.viabtc.top:3333" } ?: "stratum+tcp://btc.viabtc.top:3333"
+        val curW1 = primerAsic?.worker1?.ifEmpty { "ElMineroGris.001" } ?: "ElMineroGris.001"
+        val curPass1 = primerAsic?.pass1?.ifEmpty { "123" } ?: "123"
+
+        val curP2 = primerAsic?.pool2?.ifEmpty { "stratum+tcp://btc.viabtc.top:443" } ?: "stratum+tcp://btc.viabtc.top:443"
+        val curW2 = primerAsic?.worker2?.ifEmpty { curW1 } ?: curW1
+
+        val curP3 = primerAsic?.pool3?.ifEmpty { "stratum+tcp://btc.viabtc.top:25" } ?: "stratum+tcp://btc.viabtc.top:25"
+        val curW3 = primerAsic?.worker3?.ifEmpty { curW1 } ?: curW1
+
+        val (boxP1, editP1) = crearInputPool("Pool #1 (Primario)", curP1)
+        val (boxW1, editW1) = crearInputPool("Worker #1 (Usuario.Nombre)", curW1)
+        val (boxPw1, editPw1) = crearInputPool("Contraseña #1", curPass1)
+
+        val (boxP2, editP2) = crearInputPool("Pool #2 (Respaldo 1)", curP2)
+        val (boxW2, editW2) = crearInputPool("Worker #2", curW2)
+
+        val (boxP3, editP3) = crearInputPool("Pool #3 (Respaldo 2)", curP3)
+        val (boxW3, editW3) = crearInputPool("Worker #3", curW3)
+
+        fun crearPresetBtn(nombre: String, p1: String, p2: String, p3: String): TextView {
+            return TextView(this).apply {
+                text = nombre
+                textSize = 10.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#00C4B4"))
+                background = fondo("#E8F9F7", 6, "#B2EBF2")
+                setPadding(8.dp(), 5.dp(), 8.dp(), 5.dp())
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 4.dp() }
+                gravity = Gravity.CENTER
+                setOnClickListener {
+                    editP1.setText(p1)
+                    editP2.setText(p2)
+                    editP3.setText(p3)
+                    Toast.makeText(this@MainActivity, "Plantilla $nombre aplicada", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        rowPresets.addView(crearPresetBtn("ViaBTC", "stratum+tcp://btc.viabtc.top:3333", "stratum+tcp://btc.viabtc.top:443", "stratum+tcp://btc.viabtc.top:25"))
+        rowPresets.addView(crearPresetBtn("Binance", "stratum+tcp://bs.poolbinance.com:3333", "stratum+tcp://sha256.poolbinance.com:443", "stratum+tcp://bs.poolbinance.com:1800"))
+        rowPresets.addView(crearPresetBtn("Antpool", "stratum+tcp://stratum.antpool.com:3333", "stratum+tcp://stratum.antpool.com:443", "stratum+tcp://stratum.antpool.com:25"))
+        rowPresets.addView(crearPresetBtn("F2Pool", "stratum+tcp://btc.f2pool.com:3333", "stratum+tcp://btc.f2pool.com:25", "stratum+tcp://btc.f2pool.com:1314"))
+        cardConfigPools.addView(rowPresets)
+
+        cardConfigPools.addView(boxP1)
+        cardConfigPools.addView(boxW1)
+        cardConfigPools.addView(boxPw1)
+        cardConfigPools.addView(boxP2)
+        cardConfigPools.addView(boxW2)
+        cardConfigPools.addView(boxP3)
+        cardConfigPools.addView(boxW3)
+
+        val btnGuardarPoolsFlota = Button(this).apply {
+            text = "💾   Guardar y Aplicar Pools en Toda la Flota"
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = fondo("#00C4B4", 8)
+            setPadding(14.dp(), 12.dp(), 14.dp(), 12.dp())
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = 6.dp() }
             setOnClickListener {
+                val u1 = editP1.text.toString().trim()
+                val w1 = editW1.text.toString().trim()
+                val pw1 = editPw1.text.toString().trim().ifEmpty { "123" }
+                val u2 = editP2.text.toString().trim()
+                val w2 = editW2.text.toString().trim().ifEmpty { w1 }
+                val pw2 = "123"
+                val u3 = editP3.text.toString().trim()
+                val w3 = editW3.text.toString().trim().ifEmpty { w1 }
+                val pw3 = "123"
+
+                if (u1.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "⚠️ Debes ingresar al menos la URL del Pool #1", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                if (w1.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "⚠️ Debes ingresar el Worker / Usuario", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+
                 AlertDialog.Builder(this@MainActivity)
-                    .setTitle("⚙️ Stratum del Pool")
-                    .setMessage("URL Primaria:\nstratum+tcp://btc.viabtc.top:3333\n\nRespaldo 1:\nstratum+tcp://btc.viabtc.top:443\n\nRespaldo 2:\nstratum+tcp://btc.viabtc.top:25")
-                    .setPositiveButton("Copiar Stratum") { _, _ -> Toast.makeText(this@MainActivity, "Stratum copiado", Toast.LENGTH_SHORT).show() }
-                    .setNegativeButton("Cerrar", null)
+                    .setTitle("💾 Confirmar Cambio de Pools")
+                    .setMessage("¿Deseas enviar y aplicar esta configuración de pools a todos tus mineros ASIC?\n\nPool 1: $u1\nWorker: $w1")
+                    .setPositiveButton("Guardar y Aplicar") { _, _ ->
+                        val cmd = "guardar_pools|$u1|$w1|$pw1|$u2|$w2|$pw2|$u3|$w3|$pw3"
+                        enviarComandoMinero("all", cmd) { ok, msg ->
+                            Toast.makeText(this@MainActivity, if (ok) "✅ Pools guardadas y aplicadas a toda la flota" else "Error: $msg", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    .setNegativeButton("Cancelar", null)
                     .show()
             }
         }
-        cardPagos.addView(btnConfigStratum)
-        root.addView(cardPagos)
+        cardConfigPools.addView(btnGuardarPoolsFlota)
+        root.addView(cardConfigPools)
 
         scroll.addView(root)
         return scroll
@@ -2364,6 +2544,16 @@ class MainActivity : AppCompatActivity() {
                                         val ganUsd = "$ " + "%.2f".format(hr * 0.033)
                                         val ganBtc = "%.6f BTC".format(hr * 0.00000055)
 
+                                        val p1 = m.optString("pool1", "")
+                                        val w1 = m.optString("worker1", m.optString("worker", ""))
+                                        val pw1 = m.optString("pass1", "123")
+                                        val p2 = m.optString("pool2", "")
+                                        val w2 = m.optString("worker2", "")
+                                        val pw2 = m.optString("pass2", "123")
+                                        val p3 = m.optString("pool3", "")
+                                        val w3 = m.optString("worker3", "")
+                                        val pw3 = m.optString("pass3", "123")
+
                                         lista.add(
                                             DispositivoRed(
                                                 ip = ipM,
@@ -2383,7 +2573,16 @@ class MainActivity : AppCompatActivity() {
                                                 gananciaBtc = ganBtc,
                                                 puertosAbiertos = listOf(4028, 80),
                                                 icono = "⛏️",
-                                                estado = estado
+                                                estado = estado,
+                                                pool1 = p1,
+                                                worker1 = w1,
+                                                pass1 = pw1,
+                                                pool2 = p2,
+                                                worker2 = w2,
+                                                pass2 = pw2,
+                                                pool3 = p3,
+                                                worker3 = w3,
+                                                pass3 = pw3
                                             )
                                         )
                                     }
@@ -2412,6 +2611,106 @@ class MainActivity : AppCompatActivity() {
             } else if (mostrarToast) {
                 Toast.makeText(this@MainActivity, "No se encontraron mineros en la nube", Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    private fun enviarComandoMinero(ip: String, comando: String, onFin: ((Boolean, String) -> Unit)? = null) {
+        val prefs = getSharedPreferences("emg_prefs", Context.MODE_PRIVATE)
+        val apiKey = prefs.getString("api_key", "") ?: ""
+        val username = prefs.getString("agent_owner", "") ?: ""
+
+        scope.launch {
+            val resultado = withContext(Dispatchers.IO) {
+                // 1. Si no es "all", intentar enviar de inmediato en la red local (socket 4028)
+                if (ip != "all") {
+                    try {
+                        when (comando) {
+                            "restart" -> peticion4028(ip, "restart")
+                            "sleep" -> {
+                                peticion4028(ip, "pause")
+                                peticion4028(ip, "sleep")
+                            }
+                            "normal" -> {
+                                peticion4028(ip, "resume")
+                                peticion4028(ip, "wakeup")
+                            }
+                        }
+                    } catch (_: Exception) {}
+                }
+
+                // 2. Transmitir comando al backend en la nube (https://elminerogris.com/api/agente/comando)
+                try {
+                    val url = URL("https://elminerogris.com/api/agente/comando")
+                    val conn = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 8000
+                        readTimeout = 8000
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                        setRequestProperty("User-Agent", "ElMineroGris-Beta-Android")
+                    }
+                    val jsonReq = JSONObject().apply {
+                        put("api_key", apiKey)
+                        put("username", username)
+                        put("ip", ip)
+                        put("comando", comando)
+                    }
+                    conn.outputStream.use { os ->
+                        os.write(jsonReq.toString().toByteArray(Charsets.UTF_8))
+                        os.flush()
+                    }
+                    val code = conn.responseCode
+                    if (code in 200..299) {
+                        val body = conn.inputStream.bufferedReader().use { it.readText() }
+                        val respObj = JSONObject(body)
+                        val msg = respObj.optString("msg", "Orden transmitida con éxito")
+                        Pair(true, msg)
+                    } else {
+                        Pair(false, "Servidor retornó código $code")
+                    }
+                } catch (e: Exception) {
+                    Pair(false, e.message ?: "Error de red")
+                }
+            }
+
+            val (exito, mensaje) = resultado
+
+            // 3. Reflejar cambio de estado en memoria y caché
+            if (comando == "sleep") {
+                if (ip == "all") {
+                    listaDispositivosDetectados.filter { it.esAsic }.forEach { it.estado = "Sleep" }
+                } else {
+                    listaDispositivosDetectados.find { it.ip == ip }?.estado = "Sleep"
+                }
+            } else if (comando == "normal") {
+                if (ip == "all") {
+                    listaDispositivosDetectados.filter { it.esAsic }.forEach { it.estado = "En línea" }
+                } else {
+                    listaDispositivosDetectados.find { it.ip == ip }?.estado = "En línea"
+                }
+            } else if (comando.startsWith("guardar_pools|")) {
+                val partes = comando.split('|')
+                if (partes.size >= 10) {
+                    val afec = if (ip == "all") listaDispositivosDetectados.filter { it.esAsic } else listOfNotNull(listaDispositivosDetectados.find { it.ip == ip })
+                    afec.forEach { dev ->
+                        dev.pool1 = partes[1]
+                        dev.worker1 = partes[2]
+                        dev.pass1 = partes[3]
+                        dev.pool2 = partes[4]
+                        dev.worker2 = partes[5]
+                        dev.pass2 = partes[6]
+                        dev.pool3 = partes[7]
+                        dev.worker3 = partes[8]
+                        dev.pass3 = partes[9]
+                    }
+                }
+            }
+
+            guardarDispositivosEnCache(listaDispositivosDetectados)
+            renderizarDispositivosTab(listaDispositivosDetectados)
+            renderizarMinerosInicio(listaDispositivosDetectados.filter { it.esAsic })
+
+            onFin?.invoke(exito, mensaje)
         }
     }
 
@@ -3137,17 +3436,40 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#2563EB"))
             background = fondo("#EFF6FF", 8, "#BFDBFE", 1f)
             setPadding(10.dp(), 6.dp(), 10.dp(), 6.dp())
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = 8.dp() }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = 6.dp() }
             setOnClickListener {
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("⚡ Reiniciar ${m.nombre}")
-                    .setMessage("¿Confirmas el reinicio de este minero en ${m.ip}?")
+                    .setMessage("¿Confirmas el reinicio (Reboot) de este minero en ${m.ip}?")
                     .setPositiveButton("Reiniciar") { _, _ ->
-                        scope.launch {
-                            withContext(Dispatchers.IO) {
-                                try { peticion4028(m.ip, "restart") } catch (_: Exception) {}
-                            }
-                            Toast.makeText(this@MainActivity, "Comando de reinicio enviado a ${m.ip}", Toast.LENGTH_SHORT).show()
+                        enviarComandoMinero(m.ip, "restart") { ok, msg ->
+                            Toast.makeText(this@MainActivity, if (ok) "⚡ Reinicio enviado a ${m.ip}" else "Error: $msg", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            }
+        }
+
+        val estaEnSleep = m.estado.contains("sleep", true) || (m.hashrateVal == "0.0" && m.estado != "En línea")
+        val btnSleep = TextView(this).apply {
+            text = if (estaEnSleep) "▶ Normal" else "😴 Sleep"
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(if (estaEnSleep) Color.parseColor("#059669") else Color.parseColor("#D97706"))
+            background = if (estaEnSleep) fondo("#ECFDF5", 8, "#A7F3D0", 1f) else fondo("#FFFBEB", 8, "#FDE68A", 1f)
+            setPadding(10.dp(), 6.dp(), 10.dp(), 6.dp())
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = 6.dp() }
+            setOnClickListener {
+                val nuevoModo = if (estaEnSleep) "normal" else "sleep"
+                val tit = if (estaEnSleep) "▶ Reanudar Minado (Normal)" else "😴 Modo Reposo (Sleep)"
+                val desc = if (estaEnSleep) "¿Reanudar el minado a plena potencia en ${m.ip}?" else "¿Poner en modo reposo este minero (${m.ip})? Pausará el hashrate ahorrando energía."
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(tit)
+                    .setMessage(desc)
+                    .setPositiveButton("Confirmar") { _, _ ->
+                        enviarComandoMinero(m.ip, nuevoModo) { ok, msg ->
+                            Toast.makeText(this@MainActivity, if (ok) "$tit enviado a ${m.ip}" else "Error: $msg", Toast.LENGTH_SHORT).show()
                         }
                     }
                     .setNegativeButton("Cancelar", null)
@@ -3156,24 +3478,89 @@ class MainActivity : AppCompatActivity() {
         }
 
         val btnStratum = TextView(this).apply {
-            text = "⚙️ Stratum"
+            text = "⚙️ Pools"
             textSize = 11.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#00C4B4"))
             background = fondo("#E8F9F7", 8, "#B2EBF2", 1f)
             setPadding(10.dp(), 6.dp(), 10.dp(), 6.dp())
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = 8.dp() }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = 6.dp() }
             setOnClickListener {
+                val dialogView = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(18.dp(), 12.dp(), 18.dp(), 12.dp())
+                }
+
+                fun crearCampo(lbl: String, valDef: String): Pair<LinearLayout, EditText> {
+                    val box = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 6.dp() }
+                    }
+                    box.addView(TextView(this@MainActivity).apply {
+                        text = lbl
+                        textSize = 10.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor("#64748B"))
+                    })
+                    val ed = EditText(this@MainActivity).apply {
+                        setText(valDef)
+                        textSize = 12f
+                        setSingleLine(true)
+                    }
+                    box.addView(ed)
+                    return Pair(box, ed)
+                }
+
+                val curU1 = m.pool1.ifEmpty { "stratum+tcp://btc.viabtc.top:3333" }
+                val curW1 = m.worker1.ifEmpty { "ElMineroGris.001" }
+                val curPw1 = m.pass1.ifEmpty { "123" }
+
+                val (b1, edU1) = crearCampo("Pool #1 (Primario)", curU1)
+                val (b2, edW1) = crearCampo("Worker #1", curW1)
+                val (b3, edPw1) = crearCampo("Contraseña", curPw1)
+
+                val curU2 = m.pool2.ifEmpty { "stratum+tcp://btc.viabtc.top:443" }
+                val curW2 = m.worker2.ifEmpty { curW1 }
+                val (b4, edU2) = crearCampo("Pool #2 (Respaldo)", curU2)
+                val (b5, edW2) = crearCampo("Worker #2", curW2)
+
+                dialogView.addView(b1)
+                dialogView.addView(b2)
+                dialogView.addView(b3)
+                dialogView.addView(b4)
+                dialogView.addView(b5)
+
                 AlertDialog.Builder(this@MainActivity)
-                    .setTitle("⚙️ Stratum Pool - ${m.nombre}")
-                    .setMessage("IP: ${m.ip}\nPool 1: stratum+tcp://btc.viabtc.top:3333\nAlgoritmo: ${m.algo}\nHashrate: ${m.hashrateVal} ${m.hashrateUnidad}")
-                    .setPositiveButton("Aceptar", null)
+                    .setTitle("⚙️ Configurar Pools - ${m.nombre}")
+                    .setView(dialogView)
+                    .setPositiveButton("💾 Guardar") { _, _ ->
+                        val u1 = edU1.text.toString().trim()
+                        val w1 = edW1.text.toString().trim()
+                        val pw1 = edPw1.text.toString().trim().ifEmpty { "123" }
+                        val u2 = edU2.text.toString().trim()
+                        val w2 = edW2.text.toString().trim().ifEmpty { w1 }
+                        val pw2 = "123"
+                        val u3 = m.pool3.ifEmpty { "stratum+tcp://btc.viabtc.top:25" }
+                        val w3 = m.worker3.ifEmpty { w1 }
+                        val pw3 = "123"
+
+                        if (u1.isEmpty() || w1.isEmpty()) {
+                            Toast.makeText(this@MainActivity, "Pool #1 y Worker no pueden estar vacíos", Toast.LENGTH_SHORT).show()
+                            return@setPositiveButton
+                        }
+                        val cmd = "guardar_pools|$u1|$w1|$pw1|$u2|$w2|$pw2|$u3|$w3|$pw3"
+                        enviarComandoMinero(m.ip, cmd) { ok, msg ->
+                            Toast.makeText(this@MainActivity, if (ok) "✅ Pools guardadas en ${m.ip}" else "Error: $msg", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .setNegativeButton("Cancelar", null)
                     .show()
             }
         }
 
         actionRow.addView(btnWeb)
         actionRow.addView(btnReboot)
+        actionRow.addView(btnSleep)
         actionRow.addView(btnStratum)
         card.addView(actionRow)
 
@@ -3363,6 +3750,15 @@ class MainActivity : AppCompatActivity() {
                     put("puertosAbiertos", JSONArray(d.puertosAbiertos))
                     put("icono", d.icono)
                     put("estado", d.estado)
+                    put("pool1", d.pool1)
+                    put("worker1", d.worker1)
+                    put("pass1", d.pass1)
+                    put("pool2", d.pool2)
+                    put("worker2", d.worker2)
+                    put("pass2", d.pass2)
+                    put("pool3", d.pool3)
+                    put("worker3", d.worker3)
+                    put("pass3", d.pass3)
                 }
                 arr.put(obj)
             }
@@ -3407,7 +3803,16 @@ class MainActivity : AppCompatActivity() {
                             gananciaBtc = o.optString("gananciaBtc"),
                             puertosAbiertos = puertos,
                             icono = o.optString("icono", "📱"),
-                            estado = o.optString("estado", "En línea")
+                            estado = o.optString("estado", "En línea"),
+                            pool1 = o.optString("pool1"),
+                            worker1 = o.optString("worker1"),
+                            pass1 = o.optString("pass1", "123"),
+                            pool2 = o.optString("pool2"),
+                            worker2 = o.optString("worker2"),
+                            pass2 = o.optString("pass2", "123"),
+                            pool3 = o.optString("pool3"),
+                            worker3 = o.optString("worker3"),
+                            pass3 = o.optString("pass3", "123")
                         )
                     )
                 }
@@ -3435,7 +3840,16 @@ class MainActivity : AppCompatActivity() {
         val gananciaBtc: String = "",
         val puertosAbiertos: List<Int> = emptyList(),
         val icono: String = "📱",
-        val estado: String = "En línea"
+        var estado: String = "En línea",
+        var pool1: String = "",
+        var worker1: String = "",
+        var pass1: String = "123",
+        var pool2: String = "",
+        var worker2: String = "",
+        var pass2: String = "123",
+        var pool3: String = "",
+        var worker3: String = "",
+        var pass3: String = "123"
     )
 
     private data class AsicRow(
