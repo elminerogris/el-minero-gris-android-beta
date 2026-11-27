@@ -498,8 +498,13 @@ class AgentService : Service() {
         actualizarCredencialesHttp(savedUser, savedPass)
 
         val ipsBase = (11..15).map { "$subnet.$it" }
+        val ipsGuardadas = prefs.getStringSet("ips_conocidas", null)
         ipsConocidas.clear()
-        ipsConocidas.addAll(ipsBase)
+        if (ipsGuardadas != null && ipsGuardadas.isNotEmpty()) {
+            ipsConocidas.addAll(ipsGuardadas)
+        } else {
+            ipsConocidas.addAll(ipsBase)
+        }
 
         tunnelManager?.detener()
         tunnelManager = TunnelManager(
@@ -520,16 +525,7 @@ class AgentService : Service() {
                 verificarYDescargarUpdate(forzar = false)
                 actualizarGpsSiCorresponde(prefs)
 
-                val ahora = System.currentTimeMillis() / 1000L
-                if (ahora - ultimoEscaneoAuto > 600L) {
-                    ultimoEscaneoAuto = ahora
-                    val encontradas = escanearRed(subnet, ipsBase)
-                    ipsConocidas.clear()
-                    ipsConocidas.addAll(encontradas)
-                }
-                for (ipB in ipsBase) {
-                    if (!ipsConocidas.contains(ipB)) ipsConocidas.add(ipB)
-                }
+                // Escaneo automático desactivado: solo busca en la red cuando el usuario da la orden manual o remota
 
                 val resultados = coroutineScope {
                     ipsConocidas.map { ip ->
@@ -1647,10 +1643,11 @@ class AgentService : Service() {
                     val destinoLog = ipDest.ifEmpty { "AGENTE-RED" }
                     postJsonNube(urlLogs, JSONObject().put("api_key", apiKey).put("ip", destinoLog).put("log", reporte))
                 }
-                accion == "scan" -> {
+                accion == "scan" || accion == "scan_now" -> {
                     val enc = escanearRed(subnet, ipsBase)
                     ipsConocidas.clear()
                     ipsConocidas.addAll(enc)
+                    prefs.edit().putStringSet("ips_conocidas", enc.toSet()).apply()
                 }
                 accion == "restart" -> {
                     if (esWm) {

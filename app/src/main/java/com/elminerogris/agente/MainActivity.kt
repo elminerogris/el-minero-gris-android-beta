@@ -2588,6 +2588,10 @@ class MainActivity : AppCompatActivity() {
                                     }
                                 }
                             }
+                            val ipsCloud = lista.map { it.ip }.toSet()
+                            if (ipsCloud.isNotEmpty()) {
+                                prefs.edit().putStringSet("ips_conocidas", ipsCloud).apply()
+                            }
                             return@withContext lista
                         }
                     }
@@ -2937,6 +2941,13 @@ class MainActivity : AppCompatActivity() {
             listaDispositivosDetectados.addAll(nuevosDispositivos)
 
             guardarDispositivosEnCache(nuevosDispositivos)
+            val ipsAsics = nuevosDispositivos.filter { it.esAsic }.map { it.ip }.toSet()
+            if (ipsAsics.isNotEmpty()) {
+                getSharedPreferences("emg_prefs", Context.MODE_PRIVATE)
+                    .edit()
+                    .putStringSet("ips_conocidas", ipsAsics)
+                    .apply()
+            }
             renderizarDispositivosTab(nuevosDispositivos)
             renderizarMinerosInicio(nuevosDispositivos.filter { it.esAsic })
 
